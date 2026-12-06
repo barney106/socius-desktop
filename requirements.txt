@@ -1,0 +1,14 @@
+google-generativeai>=0.8.0
+openai>=1.0.0
+anthropic>=0.30.0
+edge-tts>=6.1.0
+websockets>=12.0
+SpeechRecognition>=3.10.0
+pyaudio>=0.2.14
+python-dotenv>=1.0.0
+
+requests>=2.31
+beautifulsoup4>=4.12
+Pillow>=10.0
+send2trash>=1.8
+cryptography>=42.0

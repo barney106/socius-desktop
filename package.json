@@ -1,0 +1,16 @@
+{
+  "name": "socius-desktop",
+  "productName": "Socius Desktop",
+  "version": "1.0.0",
+  "description": "Socius Desktop - Asistente y compañero virtual 3D con voz para Windows",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "dev_start.bat",
+    "stop": "dev_stop.bat"
+  },
+  "dependencies": {
+    "electron": "^33.0.0",
+    "three": "0.160.0"
+  }
+}

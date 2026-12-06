@@ -1,0 +1,2458 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#121214">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Socius Desktop</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      scrollbar-width: none;
+    }
+    *::-webkit-scrollbar {
+      display: none;
+      width: 0px;
+      height: 0px;
+    }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: transparent;
+      user-select: none;
+      -webkit-app-region: no-drag;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    /* Capa frontal de agarre: solo se activa sobre el modelo 3D para permitir click-through total en el aire */
+    #drag-surface {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 2;
+      cursor: grab;
+      touch-action: none;
+      pointer-events: none;
+    }
+    #drag-surface.active-drag {
+      pointer-events: auto;
+    }
+    #drag-surface.active-drag:active {
+      cursor: grabbing;
+    }
+    /* Estilos Responsive para Móviles y Navegador Web */
+    body.in-browser {
+      background: radial-gradient(circle at 50% 32%, #1a1e2e 0%, #0a0c14 100%);
+      overflow: hidden;
+      -webkit-app-region: no-drag;
+      cursor: default;
+    }
+    body.in-browser #drag-surface {
+      display: none;
+    }
+    body.in-browser #ui-container {
+      bottom: 24px;
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+      width: calc(100% - 24px);
+      max-width: 440px;
+      padding-top: 0;
+    }
+    body.in-browser #toolbar {
+      opacity: 0.96;
+      background: rgba(18, 20, 28, 0.94);
+      border-color: rgba(0, 229, 255, 0.35);
+      box-shadow: 0 4px 22px rgba(0, 0, 0, 0.7);
+    }
+    body.in-browser .toolbar-actions {
+      max-width: 340px;
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .pc-mic-btn {
+      display: none !important; /* En Electron se oculta porque btn-mic usa directamente el micro del PC */
+    }
+    body.in-browser .pc-mic-btn {
+      display: flex !important; /* En navegador móvil/web se muestra para poder activar el micro del PC */
+    }
+    @keyframes pulseHighlight {
+      0% { transform: scale(1); box-shadow: 0 0 0 rgba(0, 229, 255, 0.4); }
+      50% { transform: scale(1.14); box-shadow: 0 0 16px #00e5ff; }
+      100% { transform: scale(1); box-shadow: 0 0 0 rgba(0, 229, 255, 0.4); }
+    }
+    .pulse-highlight {
+      animation: pulseHighlight 0.75s ease infinite;
+      border-color: #00e5ff !important;
+      background: rgba(0, 229, 255, 0.25) !important;
+    }
+    body.in-browser .toggle-btn {
+      display: none; /* En móvil se muestran los botones accesibles directamente sin colapsar */
+    }
+    body.in-browser .tool-btn {
+      width: 36px;
+      height: 36px;
+      font-size: 15px;
+    }
+    body.in-browser .close-btn {
+      display: none; /* No aplica cerrar ventana en navegador móvil */
+    }
+    body.in-browser #status-badge {
+      display: block !important;
+      background: rgba(15, 18, 26, 0.88);
+      backdrop-filter: blur(8px);
+      padding: 4px 12px;
+      border-radius: 12px;
+      font-size: 11px;
+      border: 1px solid rgba(0, 229, 255, 0.25);
+      margin-bottom: 5px;
+    }
+    body.in-browser #chat-box {
+      padding: 6px 10px;
+      border-radius: 22px;
+    }
+    body.in-browser #chat-input {
+      font-size: 16px; /* 16px exacto para evitar auto-zoom molesto en Safari iOS / Android */
+    }
+    body.in-browser #personality-menu {
+      max-height: 60vh;
+      overflow-y: auto;
+      padding: 8px 10px;
+      border-radius: 14px;
+    }
+    canvas {
+      display: block;
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 1;
+    }
+    #ui-container {
+      position: absolute;
+      bottom: 18px; /* Elevado 10px para mejor separación del borde inferior */
+      left: 8px;
+      right: 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+      z-index: 100;
+      padding-top: 28px; /* Zona de proximidad para activar el despliegue al acercar el ratón */
+    }
+    #status-badge {
+      display: none !important;
+    }
+    #toolbar {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 6px;
+      background: rgba(20, 22, 28, 0.65);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 20px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+      pointer-events: auto;
+      -webkit-app-region: no-drag;
+      transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+      opacity: 0.45; /* En reposo permanece discreto y estático */
+    }
+    #ui-container:hover #toolbar,
+    #toolbar:hover,
+    #toolbar.holder,
+    #toolbar.pinned {
+      opacity: 1;
+      background: rgba(18, 20, 28, 0.94);
+      border-color: rgba(0, 229, 255, 0.35);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6), 0 0 14px rgba(0, 229, 255, 0.2);
+    }
+    .toggle-btn {
+      width: 26px;
+      height: 26px;
+      font-size: 15px;
+      font-weight: bold;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #80d8ff;
+      letter-spacing: -1px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      transition: all 0.2s ease;
+      flex-shrink: 0;
+      outline: none;
+    }
+    .toggle-btn:hover {
+      background: rgba(0, 229, 255, 0.25);
+      color: #00e5ff;
+      transform: scale(1.08);
+    }
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow: hidden;
+      max-width: 0px;
+      opacity: 0;
+      pointer-events: none;
+      transition: max-width 0.32s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.22s ease;
+    }
+    /* Al poner el ratón debajo o activar el sub-botón, se expanden todos los botones y quedan holder */
+    #ui-container:hover .toolbar-actions,
+    #toolbar:hover .toolbar-actions,
+    #toolbar.holder .toolbar-actions,
+    #toolbar.pinned .toolbar-actions {
+      max-width: 260px;
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .tool-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #fff;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      cursor: pointer;
+      outline: none;
+      transition: all 0.2s ease;
+    }
+    .tool-btn:hover {
+      background: rgba(255, 255, 255, 0.22);
+      transform: scale(1.08);
+    }
+    .tool-btn:active {
+      transform: scale(0.95);
+    }
+    .tool-btn.active-mic {
+      background: #00e5ff;
+      color: #000;
+      box-shadow: 0 0 10px #00e5ff;
+      animation: pulse 1.2s infinite;
+    }
+    .tool-btn.muted {
+      background: rgba(244, 67, 54, 0.25);
+      border-color: rgba(244, 67, 54, 0.5);
+    }
+    .close-btn:hover {
+      background: #ff5252;
+      color: #fff;
+    }
+    #chat-box {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 6px;
+      background: rgba(20, 20, 24, 0.94);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 18px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      pointer-events: auto;
+      -webkit-app-region: no-drag;
+    }
+    #chat-box.hidden {
+      display: none;
+    }
+    #chat-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #fff;
+      font-size: 11px;
+      padding: 4px 6px;
+    }
+    #chat-input::placeholder {
+      color: rgba(255, 255, 255, 0.45);
+    }
+    #btn-send {
+      background: #ff9800;
+      border: none;
+      color: #fff;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      transition: background 0.2s, transform 0.15s;
+    }
+    #btn-send:hover {
+      background: #ffa726;
+      transform: scale(1.06);
+    }
+    #btn-cancel-chat {
+      background: transparent;
+      border: none;
+      color: rgba(255, 255, 255, 0.6);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+    }
+    #btn-cancel-chat:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.15);
+    }
+    /* Modal de Autorización de Comandos de Agentes */
+    #approval-modal {
+      width: 100%;
+      background: rgba(18, 20, 28, 0.96);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 152, 0, 0.45);
+      border-radius: 12px;
+      padding: 8px 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7), 0 0 16px rgba(255, 152, 0, 0.25);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: auto;
+      -webkit-app-region: no-drag;
+      animation: modalSlide 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+    #approval-modal.hidden {
+      display: none;
+    }
+    @keyframes modalSlide {
+      from { transform: translateY(-15px) scale(0.95); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .approval-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .approval-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(255, 152, 0, 0.22);
+      color: #ffb74d;
+      font-size: 10px;
+      font-weight: bold;
+      padding: 2px 7px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 152, 0, 0.4);
+    }
+    .approval-title {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.65);
+    }
+    .approval-cmd-box {
+      background: #0d0f17;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 6px;
+      padding: 5px 7px;
+      max-height: 80px;
+      overflow-y: auto;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 10.5px;
+      color: #80d8ff;
+      word-break: break-all;
+      user-select: text;
+    }
+    .approval-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .appr-btn {
+      flex: 1;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 4px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      transition: all 0.15s ease;
+    }
+    .appr-btn-allow {
+      background: #2e7d32;
+      color: #fff;
+    }
+    .appr-btn-allow:hover {
+      background: #388e3c;
+      transform: scale(1.02);
+    }
+    .appr-btn-deny {
+      background: #c62828;
+      color: #fff;
+    }
+    .appr-btn-deny:hover {
+      background: #d32f2f;
+      transform: scale(1.02);
+    }
+    /* Menú Desplegable de Configuración (Roles, Voces y Modelo 3D) */
+    #personality-menu {
+      width: 100%;
+      max-height: 400px;
+      background: rgba(14, 16, 24, 0.98);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      border-radius: 14px;
+      padding: 9px 10px;
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 229, 255, 0.15);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: auto;
+      -webkit-app-region: no-drag;
+      animation: modalSlide 0.22s ease-out;
+      margin-bottom: 5px;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+    #personality-menu.hidden {
+      display: none;
+    }
+    .personality-menu-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #80d8ff;
+      padding-bottom: 4px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .model-toggle-container {
+      display: flex;
+      gap: 6px;
+      padding: 2px 0 4px 0;
+    }
+    .model-toggle-btn {
+      flex: 1;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      padding: 5px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.75);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .model-toggle-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+    }
+    .model-toggle-btn.active {
+      background: rgba(0, 229, 255, 0.22);
+      border-color: #00e5ff;
+      color: #00e5ff;
+      box-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
+    }
+    .menu-close-btn {
+      background: transparent;
+      border: none;
+      color: rgba(255, 255, 255, 0.6);
+      cursor: pointer;
+      font-size: 13px;
+      padding: 0 4px;
+    }
+    .menu-close-btn:hover {
+      color: #fff;
+    }
+    .menu-tabs-bar {
+      display: flex;
+      gap: 5px;
+      background: rgba(0, 0, 0, 0.4);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .menu-tab-btn {
+      flex: 1;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.65);
+      cursor: pointer;
+      transition: all 0.18s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .menu-tab-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .menu-tab-btn.active {
+      background: rgba(0, 229, 255, 0.2);
+      color: #00e5ff;
+      border-color: rgba(0, 229, 255, 0.45);
+      box-shadow: 0 0 10px rgba(0, 229, 255, 0.25);
+    }
+    .menu-tab-content {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+      overflow: hidden;
+    }
+    .menu-tab-content.active {
+      display: flex;
+    }
+    .personality-list,
+    .voice-cards-container {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 275px;
+      overflow-y: auto;
+      padding: 1px 0;
+      box-sizing: border-box;
+      /* Scroll funcional sin barra de desplazamiento visible */
+      scrollbar-width: none; /* Firefox */
+      -ms-overflow-style: none; /* IE / Edge */
+    }
+    .personality-list::-webkit-scrollbar,
+    .voice-cards-container::-webkit-scrollbar {
+      display: none; /* Chrome, Safari, Electron */
+      width: 0;
+      height: 0;
+    }
+    .pers-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: all 0.18s ease;
+      box-sizing: border-box;
+    }
+    .pers-item:hover {
+      background: rgba(0, 229, 255, 0.14);
+      border-color: rgba(0, 229, 255, 0.35);
+      transform: translateX(2px);
+    }
+    .pers-item.active {
+      background: rgba(0, 229, 255, 0.2);
+      border-color: #00e5ff;
+      box-shadow: 0 0 10px rgba(0, 229, 255, 0.2);
+    }
+    .pers-item-icon {
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .pers-item-info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      line-height: 1.25;
+      min-width: 0;
+    }
+    .pers-item-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: 0.2px;
+    }
+    .pers-item-desc {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.72);
+      white-space: normal;
+    }
+    .pers-check {
+      font-size: 13px;
+      color: #00e5ff;
+      display: none;
+      font-weight: bold;
+      flex-shrink: 0;
+    }
+    .pers-item.active .pers-check {
+      display: block;
+    }
+    .voice-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: all 0.18s ease;
+      box-sizing: border-box;
+      width: 100%;
+      text-align: left;
+    }
+    .voice-card:hover {
+      background: rgba(0, 230, 118, 0.14);
+      border-color: rgba(0, 230, 118, 0.35);
+      transform: translateX(2px);
+    }
+    .voice-card.active {
+      background: rgba(0, 230, 118, 0.2);
+      border-color: #00e676;
+      box-shadow: 0 0 10px rgba(0, 230, 118, 0.2);
+    }
+    .voice-card-icon {
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .voice-card-info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      line-height: 1.25;
+      min-width: 0;
+    }
+    .voice-card-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: 0.2px;
+    }
+    .voice-card.active .voice-card-name {
+      color: #00e676;
+    }
+    .voice-card-desc {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.72);
+      white-space: normal;
+    }
+    .voice-check {
+      font-size: 13px;
+      color: #00e676;
+      display: none;
+      font-weight: bold;
+      flex-shrink: 0;
+    }
+    .voice-card.active .voice-check {
+      display: block;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(0, 229, 255, 0.7); }
+      70% { box-shadow: 0 0 0 8px rgba(0, 229, 255, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(0, 229, 255, 0); }
+    }
+    
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./node_modules/three/build/three.module.js",
+        "three/addons/": "./node_modules/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Capa de arrastre nativo e interactivo de la ventana Electron -->
+  <div id="drag-surface" title="Pulsar y arrastrar para mover"></div>
+  <div id="ui-container">
+    <div id="status-badge" style="display: none;"></div>
+
+    <!-- Modal de Aprobación de Comandos de Agentes -->
+    <div id="approval-modal" class="hidden">
+      <div class="approval-header">
+        <span class="approval-badge">🛡️ <span id="appr-agent">Agente AI</span></span>
+        <span class="approval-title">quiere ejecutar:</span>
+      </div>
+      <div class="approval-cmd-box">
+        <code id="appr-cmd">...</code>
+      </div>
+      <div class="approval-actions">
+        <button id="btn-appr-allow" class="appr-btn appr-btn-allow" title="Autorizar (Y o Enter)">✅ Autorizar</button>
+        <button id="btn-appr-deny" class="appr-btn appr-btn-deny" title="Bloquear (N o Escape)">❌ Bloquear</button>
+      </div>
+    </div>
+
+    <!-- Menú desplegable de Roles y Voces (Pestañas organizadas y legibles) -->
+    <div id="personality-menu" class="hidden">
+      <div class="personality-menu-header">
+        <span>⚙️ Ajustes de Socius</span>
+        <button id="btn-close-pers" class="menu-close-btn" title="Cerrar">✕</button>
+      </div>
+
+      <!-- Selector de Avatar 3D -->
+      <div class="model-toggle-container">
+        <button id="btn-model-claude" class="model-toggle-btn active" title="Avatar 3D Claude Voxel">🤖 Claude</button>
+        <button id="btn-model-gemini" class="model-toggle-btn" title="Avatar 3D Gemini Tech">♊ Gemini</button>
+      </div>
+
+      <!-- Pestañas de Navegación -->
+      <div class="menu-tabs-bar">
+        <button id="tab-btn-roles" class="menu-tab-btn active" data-tab="roles">🎭 Roles (9)</button>
+        <button id="tab-btn-voices" class="menu-tab-btn" data-tab="voices">🎙️ Habladores (6)</button>
+      </div>
+
+      <!-- Pestaña 1: Roles de Asistente -->
+      <div id="tab-content-roles" class="menu-tab-content active">
+        <div class="personality-list" id="pers-list">
+          <div class="pers-item active" data-id="standard">
+            <span class="pers-item-icon">🤖</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Jarvis Clásico</div>
+              <div class="pers-item-desc">Asistente formal, culto y eficiente</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+          <div class="pers-item" data-id="natural">
+            <span class="pers-item-icon">✨</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Jarvis Natural ⭐</div>
+              <div class="pers-item-desc">Humano, empático y conversacional</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+          <div class="pers-item" data-id="dev">
+            <span class="pers-item-icon">💻</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Senior Dev / Pair Prog ⭐</div>
+              <div class="pers-item-desc">Arquitectura, código y planes de software</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+          <div class="pers-item" data-id="chill">
+            <span class="pers-item-icon">😎</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Colega Colega</div>
+              <div class="pers-item-desc">Relajado, cercano, cero estrés</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+          <div class="pers-item" data-id="cyberpunk">
+            <span class="pers-item-icon">⚡</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Hacker Cyberpunk</div>
+              <div class="pers-item-desc">Fría, táctica y estilo netrunner</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+          <div class="pers-item" data-id="scientist">
+            <span class="pers-item-icon">🔬</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Científica Tech Lead</div>
+              <div class="pers-item-desc">Analítica, rigurosa y experta en sistemas</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+          <div class="pers-item" data-id="gamer">
+            <span class="pers-item-icon">🎮</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Gamer / Streamer</div>
+              <div class="pers-item-desc">Enérgico, hardware y videojuegos</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+          <div class="pers-item" data-id="zen">
+            <span class="pers-item-icon">🌸</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Mentora Zen</div>
+              <div class="pers-item-desc">Paz, calma, enfoque y templanza</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+          <div class="pers-item" data-id="english_teacher">
+            <span class="pers-item-icon">🎓</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Profesor de Inglés</div>
+              <div class="pers-item-desc">Bilingüe (ES/EN), conversación y práctica</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+          <div class="pers-item" data-id="french_teacher">
+            <span class="pers-item-icon">🥖</span>
+            <div class="pers-item-info">
+              <div class="pers-item-name">Profesor de Francés</div>
+              <div class="pers-item-desc">Bilingüe (ES/FR), conversación y práctica</div>
+            </div>
+            <span class="pers-check">✓</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pestaña 2: Habladores / Voces TTS (Una sola fila con scroll invisible) -->
+      <div id="tab-content-voices" class="menu-tab-content">
+        <div class="voice-cards-container" id="voice-chips-list">
+          <div class="voice-chip voice-card active" data-voice="es-MX-JorgeNeural" title="Jorge (Ultra-natural y cálida - Recomendada)">
+            <span class="voice-card-icon">👨</span>
+            <div class="voice-card-info">
+              <div class="voice-card-name">Jorge (Natural ⭐)</div>
+              <div class="voice-card-desc">México • Ultra-humana y conversacional</div>
+            </div>
+            <span class="voice-check">✓</span>
+          </div>
+          <div class="voice-chip voice-card" data-voice="es-ES-AlvaroNeural" title="Álvaro (España - Voz clásica de Jarvis)">
+            <span class="voice-card-icon">👨</span>
+            <div class="voice-card-info">
+              <div class="voice-card-name">Álvaro (Jarvis)</div>
+              <div class="voice-card-desc">España • Voz formal y clásica de mayordomo</div>
+            </div>
+            <span class="voice-check">✓</span>
+          </div>
+          <div class="voice-chip voice-card" data-voice="es-ES-XimenaNeural" title="Ximena (España - Conversacional)">
+            <span class="voice-card-icon">👩</span>
+            <div class="voice-card-info">
+              <div class="voice-card-name">Ximena (Tech Lead)</div>
+              <div class="voice-card-desc">España • Fluida, moderna y analítica</div>
+            </div>
+            <span class="voice-check">✓</span>
+          </div>
+          <div class="voice-chip voice-card" data-voice="fr-FR-HenriNeural" title="Henri (Français - Voix internationale)">
+            <span class="voice-card-icon">🇫🇷</span>
+            <div class="voice-card-info">
+              <div class="voice-card-name">Henri (Français)</div>
+              <div class="voice-card-desc">Français • Nativa, clara y elegante</div>
+            </div>
+            <span class="voice-check">✓</span>
+          </div>
+          <div class="voice-chip voice-card" data-voice="es-MX-DaliaNeural" title="Dalia (México - Suave/Zen)">
+            <span class="voice-card-icon">👩</span>
+            <div class="voice-card-info">
+              <div class="voice-card-name">Dalia (Zen)</div>
+              <div class="voice-card-desc">México • Tono suave, pausado y tranquilo</div>
+            </div>
+            <span class="voice-check">✓</span>
+          </div>
+          <div class="voice-chip voice-card" data-voice="en-US-GuyNeural" title="Guy (English US - Voz internacional)">
+            <span class="voice-card-icon">🌐</span>
+            <div class="voice-card-info">
+              <div class="voice-card-name">Guy (English)</div>
+              <div class="voice-card-desc">English US • Global, fluida y profesional</div>
+            </div>
+            <span class="voice-check">✓</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Barra de acciones flotante bajo la mascota con autodespliegue / sub-botón -->
+    <div id="toolbar">
+      <button id="btn-toolbar-toggle" class="tool-btn toggle-btn" title="Mostrar / Ocultar herramientas">⋯</button>
+      <div id="toolbar-actions" class="toolbar-actions">
+        <button id="btn-mic" class="tool-btn" title="Hablar por micrófono móvil / web">🎤</button>
+        <button id="btn-pc-mic" class="tool-btn pc-mic-btn" title="Activar micro del PC">🖥️</button>
+        <button id="btn-chat" class="tool-btn" title="Escribir mensaje">💬</button>
+        <button id="btn-personality" class="tool-btn" title="Cambiar personalidad y voces">🎭</button>
+        <button id="btn-mute" class="tool-btn" title="Silenciar / Activar voz">🔊</button>
+        <button id="btn-reload" class="tool-btn" title="Recargar">🔄</button>
+        <button id="btn-close" class="tool-btn close-btn" title="Cerrar Socius Desktop">✕</button>
+      </div>
+    </div>
+
+    <!-- Mini caja de chat desplegable -->
+    <div id="chat-box" class="hidden">
+      <input type="text" id="chat-input" placeholder="Pregúntale algo a Socius..." autocomplete="off" />
+      <button id="btn-send" title="Enviar">➤</button>
+      <button id="btn-cancel-chat" title="Cerrar chat">✕</button>
+    </div>
+  </div>
+
+  <audio id="voice-player" style="display:none;"></audio>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 0.25, 4.2);
+    camera.lookAt(0, 0.25, 0);
+
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setClearColor(0x000000, 0);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.domElement.id = 'canvas-3d';
+    renderer.domElement.style.position = 'absolute';
+    renderer.domElement.style.top = '0';
+    renderer.domElement.style.left = '0';
+    renderer.domElement.style.zIndex = '1';
+    renderer.domElement.style.pointerEvents = 'none';
+    document.body.appendChild(renderer.domElement);
+
+    // Ajuste dinámico de cámara y renderizado al cambiar tamaño de pantalla o rotar móvil
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    });
+
+    // ==============================================================
+    // TEMAS VISUALES PROCEDURALES 3D PARA EL MODELO (SIN SPRITES 2D)
+    // ==============================================================
+    let currentPersonality = 'standard';
+    let geminiChassisMode = 'cosmic'; // 'cosmic' (Azul Gemini) | 'white' (Blanco Pixel) | 'obsidian' (Negro Titanio)
+
+    const PERSONALITY_THEMES = {
+      standard: {
+        bodyColor: 0xd97736, // Naranja Claude Voxel
+        roughness: 0.35,
+        metalness: 0.1,
+        emissive: 0x000000
+      },
+      natural: {
+        bodyColor: 0x2563eb, // Azul vibrante natural
+        roughness: 0.28,
+        metalness: 0.2,
+        emissive: 0x000000
+      },
+      chill: {
+        bodyColor: 0x10b981, // Verde esmeralda relajado
+        roughness: 0.4,
+        metalness: 0.05,
+        emissive: 0x000000
+      },
+      cyberpunk: {
+        bodyColor: 0x111625, // Oscuro ciberespacio con brillo
+        roughness: 0.2,
+        metalness: 0.8,
+        emissive: 0x00e5ff
+      },
+      scientist: {
+        bodyColor: 0x7c3aed, // Púrpura cuántico analítico
+        roughness: 0.25,
+        metalness: 0.4,
+        emissive: 0x3b0764
+      },
+      gamer: {
+        bodyColor: 0xef4444, // Rojo RGB Gamer
+        roughness: 0.3,
+        metalness: 0.3,
+        emissive: 0x7f1d1d
+      },
+      zen: {
+        bodyColor: 0xf59e0b, // Ámbar dorado / sereno
+        roughness: 0.45,
+        metalness: 0.1,
+        emissive: 0x000000
+      },
+      english_teacher: {
+        bodyColor: 0x0284c7, // Azul Oxford / académico luminoso
+        roughness: 0.28,
+        metalness: 0.25,
+        emissive: 0x0369a1
+      },
+      french_teacher: {
+        bodyColor: 0x3b82f6, // Azul Real Francés / Bleu de France
+        roughness: 0.28,
+        metalness: 0.25,
+        emissive: 0x1d4ed8
+      },
+      dev: {
+        bodyColor: 0x059669, // Verde esmeralda terminal / dev
+        roughness: 0.25,
+        metalness: 0.35,
+        emissive: 0x064e3b
+      }
+    };
+
+    const GEMINI_CHASSIS_COLORS = {
+      cosmic: {
+        name: "Azul Cósmico Gemini",
+        bodyColor: 0x141d33, // Deep Space Indigo Google Gemini
+        roughness: 0.22,
+        metalness: 0.85
+      },
+      white: {
+        name: "Blanco Cerámico Pixel",
+        bodyColor: 0xe2e8f0, // Acabado cerámico Google Pixel
+        roughness: 0.24,
+        metalness: 0.25
+      },
+      obsidian: {
+        name: "Negro Obsidiana",
+        bodyColor: 0x0a0d14, // Titanio espacial oscuro
+        roughness: 0.18,
+        metalness: 0.92
+      }
+    };
+
+    function apply3DTheme(persId) {
+      currentPersonality = persId;
+
+      // 1. Si el avatar activo es Claude: aplicar color a Claude_Bot.001
+      if (activeAvatarModel === 'claude' && claudeRoot) {
+        const theme = PERSONALITY_THEMES[persId] || PERSONALITY_THEMES.standard;
+        const botMesh = claudeRoot.getObjectByName('Claude_Bot.001');
+        if (botMesh && botMesh.material) {
+          if (!botMesh.userData.origMaterialCloned) {
+            botMesh.material = botMesh.material.clone();
+            botMesh.userData.origMaterialCloned = true;
+          }
+          botMesh.material.color.setHex(theme.bodyColor);
+          if (theme.emissive !== undefined) botMesh.material.emissive.setHex(theme.emissive);
+          if (theme.roughness !== undefined) botMesh.material.roughness = theme.roughness;
+          if (theme.metalness !== undefined) botMesh.material.metalness = theme.metalness;
+          botMesh.material.needsUpdate = true;
+        }
+      }
+
+      // 2. Si el avatar activo es Gemini: reemplazar el gris acero por el color icónico de Gemini
+      if (activeAvatarModel === 'gemini' && geminiRoot) {
+        const cConfig = GEMINI_CHASSIS_COLORS[geminiChassisMode] || GEMINI_CHASSIS_COLORS.cosmic;
+        const bodyMesh = geminiRoot.getObjectByName('Sphere');
+        if (bodyMesh && bodyMesh.material) {
+          if (!bodyMesh.userData.origMaterialCloned) {
+            bodyMesh.material = bodyMesh.material.clone();
+            bodyMesh.userData.origMaterialCloned = true;
+          }
+          bodyMesh.material.color.setHex(cConfig.bodyColor);
+          bodyMesh.material.roughness = cConfig.roughness;
+          bodyMesh.material.metalness = cConfig.metalness;
+          bodyMesh.material.needsUpdate = true;
+        }
+      }
+    }
+
+    // Iluminación para resaltar los modelos con contraste elegante
+    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(2, 4, 3);
+    scene.add(dirLight);
+
+    const backLight = new THREE.DirectionalLight(0xffffff, 0.5);
+    backLight.position.set(-2, -1, -2);
+    scene.add(backLight);
+
+    // Jerarquía de nodos: motionGroup (animaciones) -> pivot (centrado y escala) -> model
+    const motionGroup = new THREE.Group();
+    const pivot = new THREE.Group();
+    motionGroup.add(pivot);
+    scene.add(motionGroup);
+
+    // Luz puntual emisiva para el visor de Gemini que baña el chasis metálico
+    const visorLight = new THREE.PointLight(0x00c8ff, 2.2, 4.0);
+    visorLight.position.set(0, 0, 0.7);
+    visorLight.visible = false;
+    motionGroup.add(visorLight);
+
+    let activeAvatarModel = 'claude'; // 'claude' | 'gemini'
+    let claudeRoot = null;
+    let geminiRoot = null;
+    let claudeBaseScale = 1;
+    let geminiBaseScale = 1;
+
+    // ==============================================================
+    // LENTE ÓPTICO Y VISOR PROCEDURAL DE ALTA TECNOLOGÍA GEMINI (512x512)
+    // ==============================================================
+    const geminiVisorCanvas = document.createElement('canvas');
+    geminiVisorCanvas.width = 512;
+    geminiVisorCanvas.height = 512;
+    const geminiVisorCtx = geminiVisorCanvas.getContext('2d');
+    const geminiVisorTexture = new THREE.CanvasTexture(geminiVisorCanvas);
+    geminiVisorTexture.colorSpace = THREE.SRGBColorSpace;
+
+    let geminiVisorMaterial = null;
+
+    function drawGeminiVisor(t, currentState, vol) {
+      const ctx = geminiVisorCtx;
+      const w = 512, h = 512;
+      const cx = 256, cy = 256;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // 1. Configuración de paleta según estado
+      let cCore, cMid, cEdge, cAccent, cAccent2, lightHex;
+
+      if (currentState === 'speaking') {
+        const cycle = (t * 2.2) % 2;
+        if (cycle < 1.0) {
+          // Hablando_01: Verde Esmeralda Neón Google
+          cCore = '#ffffff';
+          cMid = '#00e676';
+          cEdge = '#003319';
+          cAccent = 'rgba(0, 230, 118, 0.95)';
+          cAccent2 = 'rgba(105, 240, 174, 0.55)';
+          lightHex = 0x00e676;
+        } else {
+          // Hablando_02: Azul Cian Eléctrico Google Gemini
+          cCore = '#ffffff';
+          cMid = '#00b0ff';
+          cEdge = '#031733';
+          cAccent = 'rgba(0, 176, 255, 0.95)';
+          cAccent2 = 'rgba(128, 216, 255, 0.55)';
+          lightHex = 0x00b0ff;
+        }
+      } else if (currentState === 'error' || currentState === 'alert') {
+        cCore = '#ffffff';
+        cMid = '#ff1744';
+        cEdge = '#380008';
+        cAccent = 'rgba(255, 23, 68, 0.95)';
+        cAccent2 = 'rgba(255, 138, 128, 0.6)';
+        lightHex = 0xff1744;
+      } else if (currentState === 'thinking') {
+        cCore = '#ffffff';
+        cMid = '#7c3aed';
+        cEdge = '#12042b';
+        cAccent = 'rgba(168, 85, 247, 0.95)';
+        cAccent2 = 'rgba(56, 189, 248, 0.6)';
+        lightHex = 0x7c3aed;
+      } else { // idle, listening, working
+        cCore = '#ffffff';
+        cMid = '#0091ea';
+        cEdge = '#040d1a';
+        cAccent = 'rgba(0, 229, 255, 0.8)';
+        cAccent2 = 'rgba(0, 145, 234, 0.45)';
+        lightHex = 0x0091ea;
+      }
+
+      // 2. Fondo del lente / Iris profundo con degradado cónico/radial
+      const bgGrad = ctx.createRadialGradient(cx, cy, 40, cx, cy, 250);
+      bgGrad.addColorStop(0, cEdge);
+      bgGrad.addColorStop(0.72, '#040914');
+      bgGrad.addColorStop(1, '#000206');
+      ctx.fillStyle = bgGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 250, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3. Resplandor radial de energía interna
+      const coreR = 195;
+      const glowGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR);
+      glowGrad.addColorStop(0, cCore);
+      glowGrad.addColorStop(0.25, cMid);
+      glowGrad.addColorStop(0.7, cEdge);
+      glowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glowGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 4. Elementos HUD y anillos ópticos de precisión
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // A. Anillo exterior dentado (HUD aperture)
+      ctx.save();
+      ctx.rotate(t * 0.3);
+      ctx.strokeStyle = cAccent2;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([4, 14]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 230, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 16 marcas radiales de escala HUD
+      ctx.setLineDash([]);
+      ctx.strokeStyle = cAccent;
+      ctx.lineWidth = 2;
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
+        const cos = Math.cos(a), sin = Math.sin(a);
+        ctx.beginPath();
+        ctx.moveTo(cos * 216, sin * 216);
+        ctx.lineTo(cos * 228, sin * 228);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // B. Anillo intermedio con aberturas cardinales rotando en contra
+      ctx.save();
+      ctx.rotate(-t * 0.45);
+      ctx.strokeStyle = cAccent;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([32, 16, 10, 16]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 185, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // C. Anillo fino pulsante según volumen / respiración
+      const pulseR = 138 + (vol * 35) + Math.sin(t * 3) * 3;
+      ctx.strokeStyle = cAccent2;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 5. Estrella Cuadrangular Oficial de Google Gemini (✦) en el núcleo
+      // Escala dinámicamente con la voz y el ritmo
+      const baseStarR = 76;
+      const dynStarR = baseStarR + (vol * 45) + Math.sin(t * 3.5) * 4;
+
+      function traceGeminiStar(r) {
+        ctx.beginPath();
+        ctx.moveTo(0, -r);
+        ctx.quadraticCurveTo(0, 0, r, 0);
+        ctx.quadraticCurveTo(0, 0, 0, r);
+        ctx.quadraticCurveTo(0, 0, -r, 0);
+        ctx.quadraticCurveTo(0, 0, 0, -r);
+        ctx.closePath();
+      }
+
+      // Aura exterior suave de la estrella
+      ctx.save();
+      ctx.fillStyle = cAccent2;
+      traceGeminiStar(dynStarR * 1.35);
+      ctx.fill();
+      ctx.restore();
+
+      // Estrella principal con degradado vibrante
+      const starGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, dynStarR);
+      starGrad.addColorStop(0, '#ffffff');
+      starGrad.addColorStop(0.3, cCore);
+      starGrad.addColorStop(0.75, cMid);
+      starGrad.addColorStop(1, cAccent);
+
+      ctx.fillStyle = starGrad;
+      traceGeminiStar(dynStarR);
+      ctx.fill();
+
+      // Fotón central ultrabrillante
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 8 + vol * 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore(); // tras translate(cx, cy)
+
+      // 6. Reflejo especular curvado de lente de cristal (lente de cámara / Apple lens)
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 232, -Math.PI * 0.88, -Math.PI * 0.22);
+      const glossGrad = ctx.createLinearGradient(cx - 160, cy - 200, cx + 60, cy - 40);
+      glossGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+      glossGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.15)');
+      glossGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+      ctx.strokeStyle = glossGrad;
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Reflejo secundario sutil en el borde inferior
+      ctx.beginPath();
+      ctx.arc(cx, cy, 236, Math.PI * 0.32, Math.PI * 0.68);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.restore();
+
+      return lightHex;
+    }
+
+    function initGeminiMaterials() {
+      geminiVisorMaterial = new THREE.MeshStandardMaterial({
+        map: geminiVisorTexture,
+        emissiveMap: geminiVisorTexture,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.85,
+        roughness: 0.15,
+        metalness: 0.15,
+        side: THREE.DoubleSide
+      });
+      geminiVisorMaterial.name = "Gemini_Visor_Tech";
+
+      drawGeminiVisor(0, 'idle', 0);
+      geminiVisorTexture.needsUpdate = true;
+    }
+
+    let state = 'idle'; // 'idle' | 'thinking' | 'speaking' | 'error' | 'listening' | 'working' | 'success'
+    let audioAnalyser = null;
+    let dataArray = null;
+
+    const isElectron = Boolean(window.socius);
+    if (!isElectron) {
+      document.body.classList.add('in-browser');
+    }
+
+    let audioCtx = null;
+    let audioConnected = false;
+
+    const voicePlayer = document.getElementById('voice-player');
+    const badge = document.getElementById('status-badge');
+
+    function updateBadge(text, color = '#ffffff') {
+      badge.innerText = text;
+      badge.style.color = color;
+    }
+
+    function ensureAudioPipeline() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        audioAnalyser = audioCtx.createAnalyser();
+        audioAnalyser.fftSize = 64;
+        dataArray = new Uint8Array(audioAnalyser.frequencyBinCount);
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      if (!audioConnected) {
+        const srcNode = audioCtx.createMediaElementSource(voicePlayer);
+        srcNode.connect(audioAnalyser);
+        audioAnalyser.connect(audioCtx.destination);
+        audioConnected = true;
+      }
+    }
+
+    // Desbloqueo de audio en dispositivos móviles (Safari iOS y Chrome Android exigen interacción táctil)
+    function unlockMobileAudio() {
+      ensureAudioPipeline();
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      if (voicePlayer) {
+        voicePlayer.play().then(() => {
+          voicePlayer.pause();
+        }).catch(() => {});
+      }
+      window.removeEventListener('touchstart', unlockMobileAudio);
+      window.removeEventListener('click', unlockMobileAudio);
+    }
+    window.addEventListener('touchstart', unlockMobileAudio, { passive: true });
+    window.addEventListener('click', unlockMobileAudio, { passive: true });
+
+    function mountAvatarModel(modelId, notifyWs = true) {
+      activeAvatarModel = modelId;
+      pivot.clear();
+
+      const btnClaude = document.getElementById('btn-model-claude');
+      const btnGemini = document.getElementById('btn-model-gemini');
+
+      if (modelId === 'gemini') {
+        if (btnClaude) btnClaude.classList.remove('active');
+        if (btnGemini) btnGemini.classList.add('active');
+        visorLight.visible = true;
+        if (geminiRoot) {
+          pivot.add(geminiRoot);
+          pivot.scale.setScalar(geminiBaseScale);
+          pivot.rotation.y = 0;
+          apply3DTheme(currentPersonality);
+          updateBadge('♊ Gemini 3D', '#00e5ff');
+        }
+      } else {
+        if (btnClaude) btnClaude.classList.add('active');
+        if (btnGemini) btnGemini.classList.remove('active');
+        visorLight.visible = false;
+        if (claudeRoot) {
+          pivot.add(claudeRoot);
+          pivot.scale.setScalar(claudeBaseScale);
+          pivot.rotation.y = 0;
+          apply3DTheme(currentPersonality);
+          updateBadge('🤖 Claude 3D', '#d97736');
+        }
+      }
+
+      if (notifyWs && wsClient && wsClient.readyState === WebSocket.OPEN) {
+        wsClient.send(JSON.stringify({ action: 'set_avatar_model', model: modelId }));
+      }
+    }
+
+    const loader = new GLTFLoader();
+
+    // 1. Cargar Claude (models/claude.glb)
+    loader.load('./models/claude.glb', (gltf) => {
+      const model = gltf.scene;
+      model.position.set(0, 0, 0);
+      model.rotation.set(0, 0, 0);
+      model.scale.set(1, 1, 1);
+      model.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      model.position.sub(center);
+
+      const eyeL = model.getObjectByName('Claude_Eye_L.001');
+      const eyeR = model.getObjectByName('Claude_Eye_R.001');
+      if (eyeL) eyeL.userData.origScaleY = eyeL.scale.y;
+      if (eyeR) eyeR.userData.origScaleY = eyeR.scale.y;
+
+      claudeBaseScale = 1.28 / maxDim;
+      claudeRoot = model;
+
+      if (activeAvatarModel === 'claude') {
+        mountAvatarModel('claude', false);
+      }
+    });
+
+    // 2. Cargar Gemini (models/ia_google.glb)
+    loader.load('./models/ia_google.glb', (gltf) => {
+      const model = gltf.scene;
+      model.position.set(0, 0, 0);
+      // El visor está en -X en la malla original de Blender; rotamos 90° hacia +Z (frente a cámara)
+      model.rotation.set(0, Math.PI / 2, 0);
+      model.scale.set(1, 1, 1);
+      model.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      model.position.sub(center);
+
+      initGeminiMaterials();
+      const visorMesh = model.getObjectByName('Sphere.001');
+      if (visorMesh) {
+        // Generar coordenadas UV planas centradas en (0.5, 0.5) desde la geometría frontal Y, Z
+        const pos = visorMesh.geometry.attributes.position;
+        const uv = visorMesh.geometry.attributes.uv;
+        if (pos && uv) {
+          for (let i = 0; i < pos.count; i++) {
+            const y = pos.getY(i);
+            const z = pos.getZ(i);
+            uv.setXY(i, (z + 1.0) * 0.5, (y + 1.0) * 0.5);
+          }
+          uv.needsUpdate = true;
+        }
+        visorMesh.material = geminiVisorMaterial;
+      }
+
+      geminiBaseScale = 1.22 / maxDim;
+      geminiRoot = model;
+      apply3DTheme(currentPersonality);
+
+      if (activeAvatarModel === 'gemini') {
+        mountAvatarModel('gemini', false);
+      }
+    });
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      // Cálculo de volumen para reactividad de audio
+      let vol = 0;
+      if (audioAnalyser && !voicePlayer.paused) {
+        audioAnalyser.getByteFrequencyData(dataArray);
+        const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+        vol = avg / 140; 
+      } else if (state === 'speaking') {
+        vol = Math.abs(Math.sin(t * 16)) * 0.35;
+      }
+
+      // 1. Animación específica de Claude (ojos y parpadeo real)
+      if (activeAvatarModel === 'claude') {
+        const eyeL = pivot.getObjectByName('Claude_Eye_L.001');
+        const eyeR = pivot.getObjectByName('Claude_Eye_R.001');
+        if (eyeL && eyeR) {
+          const origY = eyeL.userData.origScaleY || 0.035;
+          const blinkCycle = t % 3.6;
+          const isBlinking = blinkCycle > 3.45;
+          const targetScaleY = isBlinking ? origY * 0.15 : origY;
+          eyeL.scale.y = targetScaleY;
+          eyeR.scale.y = targetScaleY;
+        }
+      }
+
+      // 2. Animación específica de Gemini: renderizado procedural del visor óptico con estrella Gemini y HUD
+      if (activeAvatarModel === 'gemini' && geminiRoot && geminiVisorMaterial) {
+        const visor = geminiRoot.getObjectByName('Sphere.001');
+        if (visor) {
+          if (visor.material !== geminiVisorMaterial) {
+            visor.material = geminiVisorMaterial;
+          }
+
+          const lightColor = drawGeminiVisor(t, state, vol);
+          geminiVisorTexture.needsUpdate = true;
+
+          // Luz puntual en el visor que baña el orbe metálico exterior con el color del núcleo
+          visorLight.visible = true;
+          visorLight.color.setHex(lightColor);
+          visorLight.intensity = (state === 'speaking') ? (1.6 + vol * 3.2) : 1.2;
+        }
+      } else {
+        visorLight.visible = false;
+      }
+
+      // 3. Movimientos cinemáticos adaptados según el avatar activo
+      if (pivot.children.length > 0) {
+        if (state === 'idle') {
+          // Levitación suave y respiración
+          motionGroup.position.x = THREE.MathUtils.lerp(motionGroup.position.x, 0, 0.1);
+          motionGroup.position.y = Math.sin(t * 2.5) * 0.08;
+          motionGroup.rotation.y = Math.sin(t * 1.2) * (activeAvatarModel === 'gemini' ? 0.22 : 0.18);
+          motionGroup.rotation.z = THREE.MathUtils.lerp(motionGroup.rotation.z, 0, 0.1);
+          motionGroup.rotation.x = THREE.MathUtils.lerp(motionGroup.rotation.x, 0, 0.1);
+          motionGroup.scale.set(1, 1 + Math.sin(t * 2.5) * 0.03, 1);
+        } 
+        else if (state === 'thinking') {
+          // Bote rápido y balanceo curioso sin perder el frente
+          motionGroup.position.x = THREE.MathUtils.lerp(motionGroup.position.x, 0, 0.1);
+          motionGroup.position.y = Math.abs(Math.sin(t * 7)) * 0.18;
+          motionGroup.rotation.y = Math.sin(t * 3.5) * 0.35;
+          motionGroup.rotation.z = Math.sin(t * 4.5) * 0.15;
+          motionGroup.scale.set(1, 1, 1);
+        } 
+        else if (state === 'speaking') {
+          if (activeAvatarModel === 'claude') {
+            // Claude: Squash & Stretch elástico de dibujo animado voxel
+            motionGroup.position.x = THREE.MathUtils.lerp(motionGroup.position.x, 0, 0.1);
+            motionGroup.position.y = vol * 0.22;
+            motionGroup.scale.set(1 - vol * 0.2, 1 + vol * 0.38, 1 - vol * 0.2);
+            motionGroup.rotation.z = Math.sin(t * 10) * 0.07;
+            motionGroup.rotation.y = THREE.MathUtils.lerp(motionGroup.rotation.y, 0, 0.15);
+          } else {
+            // Gemini: Orbe tecnológico sólido - sin deformación de goma, levitación magnética activa y vibración de energía
+            motionGroup.position.x = THREE.MathUtils.lerp(motionGroup.position.x, 0, 0.1);
+            motionGroup.position.y = Math.sin(t * 2.2) * 0.05 + vol * 0.08;
+            motionGroup.scale.set(1, 1, 1);
+            motionGroup.rotation.z = Math.sin(t * 12) * (0.02 + vol * 0.03);
+            motionGroup.rotation.y = Math.sin(t * 1.2) * 0.15;
+          }
+        }
+        else if (state === 'listening') {
+          // Inclinación atenta hacia delante mientras escucha tu voz
+          motionGroup.position.x = THREE.MathUtils.lerp(motionGroup.position.x, 0, 0.1);
+          motionGroup.position.y = Math.sin(t * 2.0) * 0.05 + 0.04;
+          motionGroup.rotation.x = THREE.MathUtils.lerp(motionGroup.rotation.x, 0.18, 0.1);
+          motionGroup.rotation.y = Math.sin(t * 1.0) * 0.12;
+          motionGroup.rotation.z = THREE.MathUtils.lerp(motionGroup.rotation.z, 0, 0.1);
+          motionGroup.scale.set(1.03, 1.03, 1.03);
+        }
+        else if (state === 'working' || state === 'tool') {
+          // Vaivén enfocado de trabajo / ejecución de herramienta
+          motionGroup.position.x = Math.sin(t * 12) * 0.04;
+          motionGroup.position.y = Math.abs(Math.sin(t * 10)) * 0.1;
+          motionGroup.rotation.x = THREE.MathUtils.lerp(motionGroup.rotation.x, 0, 0.1);
+          motionGroup.rotation.y = THREE.MathUtils.lerp(motionGroup.rotation.y, 0, 0.1);
+          motionGroup.rotation.z = Math.sin(t * 8) * 0.08;
+          motionGroup.scale.set(1, 1, 1);
+        }
+        else if (state === 'success' || state === 'happy') {
+          // Bote alegre de tarea completada con éxito
+          motionGroup.position.x = THREE.MathUtils.lerp(motionGroup.position.x, 0, 0.1);
+          motionGroup.position.y = Math.abs(Math.sin(t * 8)) * 0.22;
+          motionGroup.rotation.x = THREE.MathUtils.lerp(motionGroup.rotation.x, 0, 0.1);
+          motionGroup.rotation.y = Math.sin(t * 3) * 0.25;
+          motionGroup.rotation.z = Math.sin(t * 8) * 0.12;
+          motionGroup.scale.set(1.08, 1.08, 1.08);
+        }
+        else if (state === 'error' || state === 'alert') {
+          // Sacudida lateral rápida de alerta
+          motionGroup.position.x = Math.sin(t * 35) * 0.08;
+          motionGroup.position.y = THREE.MathUtils.lerp(motionGroup.position.y, 0, 0.1);
+          motionGroup.rotation.x = THREE.MathUtils.lerp(motionGroup.rotation.x, 0, 0.1);
+          motionGroup.rotation.z = Math.sin(t * 25) * 0.2;
+          motionGroup.scale.set(1.05, 0.95, 1.05);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // Reproductor de voz con soporte de cola y streaming de oraciones (TTFB ultra bajo)
+    const audioQueue = [];
+    let isPlayingAudio = false;
+
+    function stopAndClearAudio() {
+      audioQueue.length = 0;
+      isPlayingAudio = false;
+      if (voicePlayer) {
+        voicePlayer.pause();
+        voicePlayer.currentTime = 0;
+      }
+    }
+
+    function playVoice(audioUrl, appendQueue = false) {
+      try {
+        ensureAudioPipeline();
+        
+        // Admite Data URI directa o agrega prefijo si viene base64 puro
+        const validSrc = audioUrl.startsWith('data:') 
+          ? audioUrl 
+          : `data:audio/mp3;base64,${audioUrl}`;
+
+        if (appendQueue && isPlayingAudio) {
+          audioQueue.push(validSrc);
+          return;
+        }
+
+        if (!appendQueue) {
+          audioQueue.length = 0;
+        }
+
+        isPlayingAudio = true;
+        voicePlayer.src = validSrc;
+        state = 'speaking';
+        updateBadge('Hablando...', '#7bf1a8');
+
+        voicePlayer.play().catch(err => {
+          console.warn('Reproducción de audio bloqueada o errónea:', err);
+          playNextInQueue();
+        });
+
+        voicePlayer.onended = () => {
+          playNextInQueue();
+        };
+      } catch (err) {
+        console.error('Error en playVoice:', err);
+        isPlayingAudio = false;
+      }
+    }
+
+    function playNextInQueue() {
+      if (audioQueue.length > 0) {
+        const nextSrc = audioQueue.shift();
+        voicePlayer.src = nextSrc;
+        voicePlayer.play().catch(err => {
+          console.warn('Fallo reproduciendo fragmento en cola:', err);
+          playNextInQueue();
+        });
+      } else {
+        isPlayingAudio = false;
+        state = 'idle';
+        updateBadge('En espera', '#ffffff');
+        if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+          wsClient.send(JSON.stringify({ action: 'speech_ended' }));
+        }
+      }
+    }
+
+    // Elementos de la barra flotante y chat con autodespliegue
+    const toolbar = document.getElementById('toolbar');
+    const toolbarActions = document.getElementById('toolbar-actions');
+    const btnToolbarToggle = document.getElementById('btn-toolbar-toggle');
+    const uiContainer = document.getElementById('ui-container');
+    const btnMic = document.getElementById('btn-mic');
+    const btnChat = document.getElementById('btn-chat');
+    const btnMute = document.getElementById('btn-mute');
+    const btnReload = document.getElementById('btn-reload');
+    const btnClose = document.getElementById('btn-close');
+    const chatBox = document.getElementById('chat-box');
+    const chatInput = document.getElementById('chat-input');
+    const btnSend = document.getElementById('btn-send');
+
+    let toolbarHoldTimeout = null;
+
+    function holdToolbar() {
+      if (toolbarHoldTimeout) {
+        clearTimeout(toolbarHoldTimeout);
+        toolbarHoldTimeout = null;
+      }
+      if (toolbar) toolbar.classList.add('holder');
+    }
+
+    function releaseToolbar() {
+      if (!toolbar || toolbar.classList.contains('pinned')) return;
+      const hasOpenDialog = (chatBox && !chatBox.classList.contains('hidden')) ||
+                            (personalityMenu && !personalityMenu.classList.contains('hidden')) ||
+                            (approvalModal && !approvalModal.classList.contains('hidden')) ||
+                            (btnMic && btnMic.classList.contains('active-mic'));
+      if (hasOpenDialog) return;
+
+      if (toolbarHoldTimeout) clearTimeout(toolbarHoldTimeout);
+      toolbarHoldTimeout = setTimeout(() => {
+        if (toolbar) toolbar.classList.remove('holder');
+      }, 450);
+    }
+
+    if (btnToolbarToggle) {
+      btnToolbarToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toolbar.classList.toggle('pinned');
+        if (toolbar.classList.contains('pinned')) {
+          toolbar.classList.add('holder');
+          btnToolbarToggle.innerText = '✕';
+          btnToolbarToggle.title = 'Colapsar herramientas';
+        } else {
+          btnToolbarToggle.innerText = '⋯';
+          btnToolbarToggle.title = 'Mostrar / Ocultar herramientas';
+          releaseToolbar();
+        }
+      });
+    }
+
+    if (uiContainer) {
+      uiContainer.addEventListener('mouseenter', holdToolbar);
+      uiContainer.addEventListener('mouseleave', releaseToolbar);
+    }
+
+    // Elementos del Modal de Aprobación de Comandos
+    const approvalModal = document.getElementById('approval-modal');
+    const apprAgent = document.getElementById('appr-agent');
+    const apprCmd = document.getElementById('appr-cmd');
+    const btnApprAllow = document.getElementById('btn-appr-allow');
+    const btnApprDeny = document.getElementById('btn-appr-deny');
+    let currentApprovalId = null;
+
+    function playAlertChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+        osc.frequency.setValueAtTime(880.00, ctx.currentTime + 0.12); // A5
+        gain.gain.setValueAtTime(0.22, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.4);
+      } catch (e) {}
+    }
+
+    function sendApprovalResponse(approved) {
+      if (!currentApprovalId) return;
+      if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+        wsClient.send(JSON.stringify({
+          action: 'resolve_approval',
+          id: currentApprovalId,
+          approved: approved
+        }));
+      }
+      approvalModal.classList.add('hidden');
+      currentApprovalId = null;
+    }
+
+    btnApprAllow.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sendApprovalResponse(true);
+    });
+
+    btnApprDeny.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sendApprovalResponse(false);
+    });
+
+    let wsClient = null;
+    let isMuted = false;
+
+    // ==============================================================
+    // CONTROL DEL MICRÓFONO (MÓVIL / WEB NAVEGADOR Y ESCRITORIO PC)
+    // ==============================================================
+    let activeRecognizer = null;
+    let isWebListening = false;
+
+    const btnPcMic = document.getElementById('btn-pc-mic');
+
+    function showMicFallbackAdvice(msg) {
+      updateBadge(msg || 'Usa el micro del PC 🖥️ o el teclado ⌨️', '#ffb74d');
+      if (btnPcMic) {
+        btnPcMic.classList.add('pulse-highlight');
+        setTimeout(() => btnPcMic.classList.remove('pulse-highlight'), 4500);
+      }
+      if (chatBox) {
+        chatBox.classList.remove('hidden');
+        if (chatInput) {
+          chatInput.placeholder = 'Escribe o usa el micro de tu teclado móvil...';
+          chatInput.focus();
+        }
+      }
+    }
+
+    function startWebSpeechRecognition() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        showMicFallbackAdvice('Navegador sin Web Speech API. Usa el micro de tu teclado ⌨️');
+        return;
+      }
+
+      // Si ya estaba escuchando, detener inmediatamente
+      if (isWebListening && activeRecognizer) {
+        try {
+          activeRecognizer.stop();
+        } catch (e) {}
+        isWebListening = false;
+        btnMic.classList.remove('active-mic');
+        state = 'idle';
+        updateBadge('En espera', '#ffffff');
+        return;
+      }
+
+      try {
+        // Crear una instancia NUEVA en cada pulsación para evitar InvalidStateError en WebKit/Chromium
+        activeRecognizer = new SpeechRec();
+        activeRecognizer.lang = 'es-ES';
+        activeRecognizer.continuous = false;
+        activeRecognizer.interimResults = false;
+        activeRecognizer.maxAlternatives = 1;
+
+        activeRecognizer.onstart = () => {
+          isWebListening = true;
+          state = 'listening';
+          btnMic.classList.add('active-mic');
+          updateBadge('🎙️ Escuchando tu voz...', '#00e5ff');
+          if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+            wsClient.send(JSON.stringify({ action: 'client_state', state: 'listening' }));
+          }
+        };
+
+        activeRecognizer.onresult = (event) => {
+          isWebListening = false;
+          btnMic.classList.remove('active-mic');
+          const transcript = (event.results && event.results[0] && event.results[0][0])
+            ? event.results[0][0].transcript
+            : '';
+
+          if (transcript) {
+            state = 'thinking';
+            updateBadge('Pensando...', '#ffca28');
+            if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+              wsClient.send(JSON.stringify({
+                action: 'ask',
+                prompt: transcript,
+                source: 'mobile'
+              }));
+            }
+          } else {
+            state = 'idle';
+            updateBadge('En espera', '#ffffff');
+          }
+        };
+
+        activeRecognizer.onerror = (event) => {
+          isWebListening = false;
+          btnMic.classList.remove('active-mic');
+          state = 'idle';
+          console.warn('SpeechRecognition móvil:', event.error);
+
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            // Típico bloqueo de Chrome/Safari en orígenes HTTP sin certificado SSL
+            const isHttp = Boolean(window.location && window.location.protocol === 'http:');
+            const advice = isHttp
+              ? '⚠️ Micro bloqueado en HTTP. Entra por HTTPS (:8443) o usa 🖥️'
+              : '⚠️ Permiso de micro denegado en el navegador. Usa 🖥️ o teclado ⌨️';
+            showMicFallbackAdvice(advice);
+          } else if (event.error === 'no-speech') {
+            updateBadge('No se escuchó nada', '#ffca28');
+            setTimeout(() => updateBadge('En espera', '#ffffff'), 2000);
+          } else {
+            updateBadge('Aviso micro: ' + event.error, '#ff5252');
+            setTimeout(() => updateBadge('En espera', '#ffffff'), 2500);
+          }
+        };
+
+        activeRecognizer.onend = () => {
+          isWebListening = false;
+          btnMic.classList.remove('active-mic');
+          if (state === 'listening') {
+            state = 'idle';
+          }
+        };
+
+        activeRecognizer.start();
+      } catch (err) {
+        console.error('Error al iniciar SpeechRecognition:', err);
+        showMicFallbackAdvice('No se pudo abrir el micro. Usa 🖥️ o teclado ⌨️');
+      }
+    }
+
+    // Botón Micro Principal: En escritorio PC activa micro local; en Web intenta Speech del móvil
+    btnMic.addEventListener('click', () => {
+      // Si la mascota estaba hablando, detener audio y vaciar cola al instante
+      stopAndClearAudio();
+
+      if (!isElectron) {
+        // En dispositivo móvil / navegador web: Usar micrófono de la web con nueva instancia
+        startWebSpeechRecognition();
+        return;
+      }
+
+      // En PC de escritorio (Electron): Conectar con el micro de Windows vía Python (PyAudio)
+      if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+        wsClient.send(JSON.stringify({ action: 'toggle_listen' }));
+      } else {
+        updateBadge('Servidor desconectado', '#ff8a65');
+      }
+    });
+
+    // Botón Micro del PC (control remoto desde web para escuchar por los micrófonos del PC)
+    if (btnPcMic) {
+      btnPcMic.addEventListener('click', (e) => {
+        e.stopPropagation();
+        stopAndClearAudio();
+
+        if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+          wsClient.send(JSON.stringify({
+            action: 'toggle_listen',
+            source: isElectron ? 'desktop' : 'mobile'
+          }));
+          updateBadge('🎙️ Escuchando micro del PC...', '#00e5ff');
+        } else {
+          updateBadge('Servidor desconectado', '#ff8a65');
+        }
+      });
+    }
+
+    const btnCancelChat = document.getElementById('btn-cancel-chat');
+
+    // Elementos del Menú de Personalidad y Modelo
+    const btnPersonality = document.getElementById('btn-personality');
+    const personalityMenu = document.getElementById('personality-menu');
+    const btnClosePers = document.getElementById('btn-close-pers');
+    const persItems = document.querySelectorAll('.pers-item');
+    const btnModelClaude = document.getElementById('btn-model-claude');
+    const btnModelGemini = document.getElementById('btn-model-gemini');
+
+    if (btnModelClaude) {
+      btnModelClaude.addEventListener('click', (e) => {
+        e.stopPropagation();
+        mountAvatarModel('claude', true);
+      });
+    }
+    if (btnModelGemini) {
+      btnModelGemini.addEventListener('click', (e) => {
+        e.stopPropagation();
+        mountAvatarModel('gemini', true);
+      });
+    }
+
+    btnPersonality.addEventListener('click', (e) => {
+      e.stopPropagation();
+      personalityMenu.classList.toggle('hidden');
+      chatBox.classList.add('hidden');
+      if (!personalityMenu.classList.contains('hidden')) {
+        holdToolbar();
+      } else {
+        releaseToolbar();
+      }
+    });
+
+    btnClosePers.addEventListener('click', (e) => {
+      e.stopPropagation();
+      personalityMenu.classList.add('hidden');
+      releaseToolbar();
+    });
+
+    // Control de pestañas del menú de configuración (Roles / Voces)
+    const tabBtnRoles = document.getElementById('tab-btn-roles');
+    const tabBtnVoices = document.getElementById('tab-btn-voices');
+    const tabContentRoles = document.getElementById('tab-content-roles');
+    const tabContentVoices = document.getElementById('tab-content-voices');
+
+    if (tabBtnRoles && tabBtnVoices) {
+      tabBtnRoles.addEventListener('click', (e) => {
+        e.stopPropagation();
+        tabBtnRoles.classList.add('active');
+        tabBtnVoices.classList.remove('active');
+        if (tabContentRoles) tabContentRoles.classList.add('active');
+        if (tabContentVoices) tabContentVoices.classList.remove('active');
+      });
+      tabBtnVoices.addEventListener('click', (e) => {
+        e.stopPropagation();
+        tabBtnVoices.classList.add('active');
+        tabBtnRoles.classList.remove('active');
+        if (tabContentVoices) tabContentVoices.classList.add('active');
+        if (tabContentRoles) tabContentRoles.classList.remove('active');
+      });
+    }
+
+    function setActivePersonality(persId) {
+      currentPersonality = persId;
+      persItems.forEach(item => {
+        if (item.getAttribute('data-id') === persId) {
+          item.classList.add('active');
+        } else {
+          item.classList.remove('active');
+        }
+      });
+      apply3DTheme(persId);
+      const nameMap = {
+        standard: '3D Jarvis Clásico',
+        natural: '3D Jarvis Natural',
+        chill: '3D Colega',
+        cyberpunk: '3D Netrunner',
+        scientist: '3D Científica',
+        gamer: '3D Gamer',
+        zen: '3D Zen',
+        english_teacher: '3D Profesor de Inglés',
+        french_teacher: '3D Profesor de Francés',
+        dev: '3D Senior Dev (Software)'
+      };
+      updateBadge(nameMap[persId] || persId, '#00e5ff');
+    }
+
+    persItems.forEach(item => {
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const persId = item.getAttribute('data-id');
+        setActivePersonality(persId);
+        personalityMenu.classList.add('hidden');
+        if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+          wsClient.send(JSON.stringify({ action: 'set_personality', personality: persId }));
+        }
+      });
+    });
+
+    let currentActiveVoice = 'es-MX-JorgeNeural';
+
+    function setActiveVoiceChip(voiceId) {
+      currentActiveVoice = voiceId;
+      const chips = document.querySelectorAll('.voice-chip');
+      chips.forEach(chip => {
+        if (chip.getAttribute('data-voice') === voiceId) {
+          chip.classList.add('active');
+        } else {
+          chip.classList.remove('active');
+        }
+      });
+    }
+
+    const voiceChips = document.querySelectorAll('.voice-chip');
+    voiceChips.forEach(chip => {
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const vId = chip.getAttribute('data-voice');
+        setActiveVoiceChip(vId);
+        if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+          wsClient.send(JSON.stringify({ action: 'set_voice', voice: vId }));
+        }
+      });
+    });
+
+    btnChat.addEventListener('click', (e) => {
+      e.stopPropagation();
+      chatBox.classList.toggle('hidden');
+      personalityMenu.classList.add('hidden');
+      if (!chatBox.classList.contains('hidden')) {
+        chatInput.focus();
+        holdToolbar();
+      } else {
+        releaseToolbar();
+      }
+    });
+
+    btnCancelChat.addEventListener('click', (e) => {
+      e.stopPropagation();
+      chatBox.classList.add('hidden');
+      releaseToolbar();
+    });
+
+    btnMute.addEventListener('click', () => {
+      isMuted = !isMuted;
+      voicePlayer.muted = isMuted;
+      btnMute.innerText = isMuted ? '🔇' : '🔊';
+      btnMute.classList.toggle('muted', isMuted);
+    });
+
+    btnReload.addEventListener('click', () => {
+      location.reload();
+    });
+
+    btnClose.addEventListener('click', () => {
+      try {
+        const ipcRenderer = window.socius;
+        ipcRenderer.send('close-app');
+      } catch (e) {
+        window.close();
+      }
+    });
+
+    function sendChatMessage() {
+      const text = chatInput.value.trim();
+      if (!text) return;
+      if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+        const isMobileClient = !isElectron;
+        wsClient.send(JSON.stringify({ 
+          action: 'ask', 
+          prompt: text,
+          source: isMobileClient ? 'mobile' : 'desktop'
+        }));
+        chatInput.value = '';
+        chatBox.classList.add('hidden');
+      } else {
+        updateBadge('Servidor desconectado', '#ff8a65');
+      }
+    }
+
+    btnSend.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sendChatMessage();
+    });
+
+    chatInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        sendChatMessage();
+      } else if (e.key === 'Escape') {
+        chatBox.classList.add('hidden');
+      }
+    });
+
+    // Conectar atajo de Electron IPC si está disponible
+    try {
+      const ipcRenderer = window.socius;
+      ipcRenderer.on('trigger-mic', () => {
+        btnMic.click();
+      });
+      ipcRenderer.on('set-avatar-model', (event, mId) => {
+        mountAvatarModel(mId, true);
+      });
+      ipcRenderer.on('set-gemini-style', (event, styleId) => {
+        geminiChassisMode = styleId;
+        mountAvatarModel('gemini', true);
+        apply3DTheme(currentPersonality);
+      });
+      ipcRenderer.on('set-personality', (event, id) => {
+        setActivePersonality(id);
+        if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+          wsClient.send(JSON.stringify({ action: 'set_personality', personality: id }));
+        }
+      });
+      ipcRenderer.on('set-tts-voice', (event, voiceId) => {
+        setActiveVoiceChip(voiceId);
+        if (wsClient && wsClient.readyState === WebSocket.OPEN) {
+          wsClient.send(JSON.stringify({ action: 'set_voice', voice: voiceId }));
+        }
+      });
+    } catch (e) {}
+
+    // Soporte de Arrastre Inteligente e Integración de Click-Through Nativo
+    const dragSurface = document.getElementById('drag-surface');
+    let isWindowDragging = false;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+    let isCurrentlyIgnoring = false;
+
+    // Raycaster para hit-testing preciso del modelo 3D
+    const raycaster = new THREE.Raycaster();
+    const mouseCoordVec = new THREE.Vector2();
+
+    function isOver3DModel(clientX, clientY) {
+      if (!camera || !motionGroup) return false;
+      mouseCoordVec.x = (clientX / window.innerWidth) * 2 - 1;
+      mouseCoordVec.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouseCoordVec, camera);
+      const hits = raycaster.intersectObjects(motionGroup.children, true);
+      if (hits.length > 0) return true;
+
+      // Tolerancia ergonómica de 14px en cruz para facilitar el agarre en los bordes
+      const offsets = [-14, 14];
+      for (const dx of offsets) {
+        mouseCoordVec.x = ((clientX + dx) / window.innerWidth) * 2 - 1;
+        raycaster.setFromCamera(mouseCoordVec, camera);
+        if (raycaster.intersectObjects(motionGroup.children, true).length > 0) return true;
+      }
+      mouseCoordVec.x = (clientX / window.innerWidth) * 2 - 1;
+      for (const dy of offsets) {
+        mouseCoordVec.y = -((clientY + dy) / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(mouseCoordVec, camera);
+        if (raycaster.intersectObjects(motionGroup.children, true).length > 0) return true;
+      }
+      return false;
+    }
+
+    function setIgnoreState(shouldIgnore) {
+      if (isCurrentlyIgnoring === shouldIgnore) return;
+      isCurrentlyIgnoring = shouldIgnore;
+      try {
+        const ipcRenderer = window.socius;
+        ipcRenderer.send('set-ignore-mouse-events', shouldIgnore, { forward: true });
+      } catch (err) {}
+    }
+
+    function evaluateMousePosition(clientX, clientY) {
+      if (!isElectron) return;
+
+      // Durante arrastre o si hay menús, chats o modales abiertos, NUNCA ignorar ratón
+      if (isWindowDragging) {
+        setIgnoreState(false);
+        return;
+      }
+      const isMenuOpen = personalityMenu && !personalityMenu.classList.contains('hidden');
+      const isChatOpen = chatBox && !chatBox.classList.contains('hidden');
+      const isModalOpen = approvalModal && !approvalModal.classList.contains('hidden');
+      if (isMenuOpen || isChatOpen || isModalOpen) {
+        setIgnoreState(false);
+        if (dragSurface) dragSurface.classList.remove('active-drag');
+        return;
+      }
+
+      // 1. Comprobar si está sobre controles de UI o la barra de herramientas
+      const el = document.elementFromPoint(clientX, clientY);
+      const isOverUI = el && (
+        el.closest('#ui-container') ||
+        el.closest('#personality-menu') ||
+        el.closest('#chat-box') ||
+        el.closest('#approval-modal')
+      );
+
+      if (isOverUI) {
+        setIgnoreState(false);
+        if (dragSurface) dragSurface.classList.remove('active-drag');
+        return;
+      }
+
+      // 2. Comprobar si está sobre el modelo 3D
+      const overModel = isOver3DModel(clientX, clientY);
+      if (overModel) {
+        setIgnoreState(false);
+        if (dragSurface) dragSurface.classList.add('active-drag');
+        return;
+      }
+
+      // 3. En cualquier zona transparente vacía: ignorar ratón para permitir click-through total
+      setIgnoreState(true);
+      if (dragSurface) dragSurface.classList.remove('active-drag');
+    }
+
+    if (dragSurface) {
+      dragSurface.addEventListener('mousedown', (e) => {
+        if (e.button === 0) { // Clic izquierdo para arrastrar
+          isWindowDragging = true;
+          dragOffsetX = e.clientX;
+          dragOffsetY = e.clientY;
+          setIgnoreState(false);
+        }
+      });
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      evaluateMousePosition(e.clientX, e.clientY);
+      if (isWindowDragging) {
+        try {
+          const ipcRenderer = window.socius;
+          ipcRenderer.send('window-drag', {
+            mouseX: dragOffsetX,
+            mouseY: dragOffsetY
+          });
+        } catch (err) {}
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      isWindowDragging = false;
+      evaluateMousePosition(e.clientX, e.clientY);
+    });
+
+    document.addEventListener('mouseleave', () => {
+      if (!isElectron || isWindowDragging) return;
+      const isMenuOpen = personalityMenu && !personalityMenu.classList.contains('hidden');
+      const isChatOpen = chatBox && !chatBox.classList.contains('hidden');
+      const isModalOpen = approvalModal && !approvalModal.classList.contains('hidden');
+      if (!isMenuOpen && !isChatOpen && !isModalOpen) {
+        setIgnoreState(true);
+        if (dragSurface) dragSurface.classList.remove('active-drag');
+      }
+    });
+
+    // Conexión WebSocket dinámica (funciona en PC y en móvil Android/iOS vía HTTP ws:// o HTTPS wss://)
+    async function connectWS() {
+      const isHttps = Boolean(window.location && window.location.protocol === 'https:');
+      const protocol = isHttps ? 'wss:' : 'ws:';
+      const host = (window.location && window.location.hostname) ? window.location.hostname : 'localhost';
+      
+      let port = isHttps ? 8766 : 8765;
+
+      // 1. Detección por query parameter ?ws=... o ?ws_port=...
+      const urlParams = new URLSearchParams(window.location.search);
+      const queryWs = urlParams.get('ws') || urlParams.get('ws_port');
+      if (queryWs) {
+        port = parseInt(queryWs, 10);
+      } else if (window.location && window.location.port && window.location.port !== '8080' && window.location.port !== '8443') {
+        // 2. Si estamos en un navegador móvil/web con puerto HTTP personalizado (perfil secundario)
+        try {
+          const res = await fetch('/api/config');
+          if (res.ok) {
+            const cfg = await res.json();
+            port = isHttps ? cfg.wss_port : cfg.ws_port;
+          }
+        } catch (e) {
+          const locPort = parseInt(window.location.port, 10);
+          port = isHttps ? 8766 + (locPort - 8443) : 8765 + (locPort - 8080);
+        }
+      }
+
+      let token = '';
+      try {
+        token = isElectron ? window.socius.getToken() : (await (await fetch('/api/config')).json()).token;
+      } catch (e) {}
+      if (!token) {
+        updateBadge('Esperando al servidor', '#ff8a65');
+        setTimeout(connectWS, 2000);
+        return;
+      }
+      const ws = new WebSocket(`${protocol}//${host}:${port}/?token=${encodeURIComponent(token)}`);
+      wsClient = ws;
+
+      ws.onopen = () => {
+        updateBadge('Conectado a Socius', '#64B5F6');
+        setTimeout(() => updateBadge('En espera', '#ffffff'), 2000);
+      };
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.type === 'personality_info') {
+          if (data.profile && data.profile !== 'default') {
+            document.title = `Socius Desktop (${data.profile})`;
+            updateBadge(`Socius (${data.profile})`, '#64B5F6');
+          }
+          if (data.current) setActivePersonality(data.current);
+          if (data.avatar_model) mountAvatarModel(data.avatar_model, false);
+          if (data.current_voice) setActiveVoiceChip(data.current_voice);
+          return;
+        }
+        if (data.type === 'personality_updated') {
+          if (data.current) setActivePersonality(data.current);
+          return;
+        }
+        if (data.type === 'voice_updated') {
+          if (data.voice) setActiveVoiceChip(data.voice);
+          return;
+        }
+        if (data.type === 'avatar_model_updated') {
+          if (data.model) mountAvatarModel(data.model, false);
+          return;
+        }
+
+        if (data.type === 'command_approval_request') {
+          currentApprovalId = data.id;
+          apprAgent.textContent = data.agent || 'Agente AI';
+          apprCmd.textContent = data.command || '';
+          approvalModal.classList.remove('hidden');
+          holdToolbar();
+          playAlertChime();
+          return;
+        } else if (data.type === 'command_approval_closed') {
+          if (!data.id || data.id === currentApprovalId) {
+            approvalModal.classList.add('hidden');
+            currentApprovalId = null;
+            releaseToolbar();
+          }
+          return;
+        }
+
+        if (data.action === 'stop_audio') {
+          stopAndClearAudio();
+        }
+        if (data.state) {
+          state = data.state;
+          if (state === 'speaking') {
+            // Si este cliente no reproduce el audio (ej. el audio va solo al móvil), programar retorno a reposo
+            if (!data.audio) {
+              const durSec = (data.duration || 3.5) * 1000;
+              if (data.append_queue && window._speakingSafetyTimer) {
+                // Extender temporizador de seguridad existente acumulando duración del fragmento
+                clearTimeout(window._speakingSafetyTimer);
+                window._speakingRemainingTime = (window._speakingRemainingTime || 0) + durSec;
+              } else {
+                clearTimeout(window._speakingSafetyTimer);
+                window._speakingRemainingTime = durSec;
+              }
+              window._speakingSafetyTimer = setTimeout(() => {
+                if (state === 'speaking') {
+                  state = 'idle';
+                  updateBadge('En espera', '#ffffff');
+                }
+              }, window._speakingRemainingTime);
+            }
+          } else if (state === 'idle') {
+            clearTimeout(window._speakingSafetyTimer);
+            window._speakingRemainingTime = 0;
+          }
+
+          if (state === 'listening') {
+            btnMic.classList.add('active-mic');
+            if (btnPcMic) btnPcMic.classList.add('active-mic');
+            btnMic.title = 'Pulsa para parar y enviar voz';
+          } else {
+            btnMic.classList.remove('active-mic');
+            if (btnPcMic) btnPcMic.classList.remove('active-mic');
+            btnMic.title = isElectron ? 'Hablar por micrófono (F9 o Alt+M)' : 'Hablar por micrófono móvil / web';
+          }
+
+          const colorMap = {
+            idle: '#ffffff',
+            thinking: '#ffca28',
+            speaking: '#7bf1a8',
+            listening: '#00e5ff',
+            working: '#b388ff',
+            tool: '#b388ff',
+            success: '#76ff03',
+            happy: '#76ff03',
+            error: '#ff5252',
+            alert: '#ff5252'
+          };
+          updateBadge(data.label || data.state, colorMap[data.state] || '#ffffff');
+        }
+        if (data.audio) {
+          playVoice(data.audio, Boolean(data.append_queue));
+        }
+      };
+
+      ws.onclose = () => {
+        btnMic.classList.remove('active-mic');
+        updateBadge('Desconectado (reintentando)', '#ff8a65');
+        setTimeout(connectWS, 2500);
+      };
+    }
+    connectWS();
+
+    // Teclas de prueba rápida y atajos del modal de autorización
+    window.addEventListener('keydown', (e) => {
+      // Si hay un modal de autorización activo, responder con Y / Enter (aprobar) o N / Esc (denegar)
+      if (currentApprovalId && !approvalModal.classList.contains('hidden')) {
+        if (e.key === 'y' || e.key === 'Y' || e.key === 'Enter') {
+          sendApprovalResponse(true);
+          e.preventDefault();
+          return;
+        } else if (e.key === 'n' || e.key === 'N' || e.key === 'Escape') {
+          sendApprovalResponse(false);
+          e.preventDefault();
+          return;
+        }
+      }
+
+      // Si el usuario está escribiendo en un input, NO interceptar ninguna letra ni recargar
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+        return;
+      }
+      if (e.key === 'r' || e.key === 'R' || e.key === 'F5') { 
+        location.reload(); 
+      }
+      if (e.key === '1') { state = 'idle'; updateBadge('Idle', '#ffffff'); }
+      if (e.key === '2') { state = 'thinking'; updateBadge('Pensando...', '#ffca28'); }
+      if (e.key === '3') { state = 'speaking'; updateBadge('Hablando (Test)', '#7bf1a8'); }
+      if (e.key === '4') { state = 'error'; updateBadge('Error / Alerta', '#ff5252'); }
+      if (e.key === '5') { state = 'listening'; updateBadge('Escuchando...', '#00e5ff'); }
+      if (e.key === '6') { state = 'working'; updateBadge('Trabajando...', '#b388ff'); }
+      if (e.key === '7') { state = 'success'; updateBadge('¡Hecho!', '#76ff03'); }
+      if (e.key === '8' || e.key === 'm' || e.key === 'M') {
+        const nextModel = activeAvatarModel === 'claude' ? 'gemini' : 'claude';
+        mountAvatarModel(nextModel, true);
+      }
+      if (e.key === '9' || e.key === 'c' || e.key === 'C') {
+        if (activeAvatarModel !== 'gemini') mountAvatarModel('gemini', true);
+        const modes = ['cosmic', 'white', 'obsidian'];
+        const nextIdx = (modes.indexOf(geminiChassisMode) + 1) % modes.length;
+        geminiChassisMode = modes[nextIdx];
+        apply3DTheme(currentPersonality);
+        updateBadge(`Gemini (${GEMINI_CHASSIS_COLORS[geminiChassisMode].name})`, '#00e5ff');
+      }
+    });
+  </script>
+</body>
+</html>
