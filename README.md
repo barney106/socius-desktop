@@ -4,6 +4,12 @@ Socius es un asistente visual para Windows con una ventana flotante, avatares 3D
 
 **Estado: proyecto en desarrollo.** El uso local se ha probado con Gemini; el instalador, una instalación limpia, algunas funciones de voz y la interacción física de la ventana necesitan más pruebas. El acceso desde otros dispositivos y el túnel público están desactivados.
 
+## Así es Socius
+
+| Avatar Claude | Avatar Gemini | Roles y ajustes |
+| :---: | :---: | :---: |
+| <img src="docs/capturas/avatar-claude.png" alt="Avatar Claude de Socius" width="200"> | <img src="docs/capturas/avatar-gemini.png" alt="Avatar Gemini de Socius" width="200"> | <img src="docs/capturas/ajustes.png" alt="Menú de roles y ajustes de Socius" width="200"> |
+
 ## Funciones
 
 - Dos avatares 3D intercambiables, con animación procedural y sincronización de voz.
